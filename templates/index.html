@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iPhone File Sync</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .drop-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .drop-zone.active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans">
+    <div class="max-w-4xl mx-auto px-4 py-8">
+        <header class="flex justify-between items-center mb-8">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-900">iPhone Sync</h1>
+                <p class="text-gray-600">Upload files directly to your PC</p>
+            </div>
+            <div id="connection-info" class="text-right hidden sm:block">
+                <p class="text-sm font-medium text-gray-500">Connect your iPhone</p>
+                <img src="/api/qr" alt="QR Code" class="w-24 h-24 ml-auto rounded shadow-sm">
+                <p id="server-url" class="text-xs text-blue-600 font-mono mt-1"></p>
+            </div>
+        </header>
+
+        <!-- Upload Section -->
+        <div class="bg-white rounded-xl shadow-sm p-6 mb-8">
+            <div id="drop-zone" class="drop-zone rounded-lg p-12 text-center cursor-pointer">
+                <i class="fas fa-cloud-upload-alt text-4xl text-blue-500 mb-4"></i>
+                <p class="text-lg font-medium text-gray-700">Tap to select or Drag & Drop</p>
+                <p class="text-sm text-gray-500 mt-1">Photos, Videos, or Files</p>
+                <input type="file" id="file-input" class="hidden" multiple>
+            </div>
+            
+            <div id="upload-progress" class="mt-6 hidden">
+                <div class="flex justify-between mb-1">
+                    <span class="text-sm font-medium text-blue-700">Uploading...</span>
+                    <span id="progress-percent" class="text-sm font-medium text-blue-700">0%</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2.5">
+                    <div id="progress-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Files List -->
+        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+            <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+                <h2 class="text-lg font-semibold text-gray-800">Recent Uploads</h2>
+                <span id="file-count" class="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">0 files</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider">
+                        <tr>
+                            <th class="px-6 py-3 font-medium">Name</th>
+                            <th class="px-6 py-3 font-medium">Size</th>
+                            <th class="px-6 py-3 font-medium">Date</th>
+                            <th class="px-6 py-3 font-medium text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="files-list" class="divide-y divide-gray-100">
+                        <!-- Files will be injected here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const filesList = document.getElementById('files-list');
+        const progressBar = document.getElementById('progress-bar');
+        const progressPercent = document.getElementById('progress-percent');
+        const uploadProgress = document.getElementById('upload-progress');
+
+        // Fetch network info
+        fetch('/api/network-info')
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('server-url').textContent = data.url;
+            });
+
+        // Load initial files
+        async function loadFiles() {
+            const res = await fetch('/api/files');
+            const files = await res.json();
+            renderFiles(files);
+        }
+
+        function renderFiles(files) {
+            filesList.innerHTML = files.map(file => `
+                <tr class="hover:bg-gray-50 transition-colors">
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="flex items-center">
+                            <i class="fas ${getFileIcon(file.original_name)} text-gray-400 mr-3"></i>
+                            <span class="text-sm font-medium text-gray-900">${file.original_name}</span>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        ${formatBytes(file.file_size)}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        ${new Date(file.upload_date).toLocaleString()}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
+                        <button class="text-blue-600 hover:text-blue-900 font-medium">Open</button>
+                    </td>
+                </tr>
+            `).join('');
+            document.getElementById('file-count').textContent = `${files.length} files`;
+        }
+
+        function getFileIcon(filename) {
+            const ext = filename.split('.').pop().toLowerCase();
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) return 'fa-file-image';
+            if (['mp4', 'mov', 'avi'].includes(ext)) return 'fa-file-video';
+            if (['pdf'].includes(ext)) return 'fa-file-pdf';
+            return 'fa-file';
+        }
+
+        function formatBytes(bytes, decimals = 2) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        // WebSockets for Real-time
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${protocol}//${window.location.host}/api/ws`);
+        
+        ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.type === 'NEW_FILE') {
+                loadFiles(); // Reload list when new file arrives
+            }
+        };
+
+        // Upload Logic
+        dropZone.onclick = () => fileInput.click();
+        
+        fileInput.onchange = (e) => uploadFiles(e.target.files);
+
+        dropZone.ondragover = (e) => {
+            e.preventDefault();
+            dropZone.classList.add('active');
+        };
+
+        dropZone.ondragleave = () => dropZone.classList.remove('active');
+
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('active');
+            uploadFiles(e.dataTransfer.files);
+        };
+
+        async function uploadFiles(files) {
+            if (files.length === 0) return;
+            
+            uploadProgress.classList.remove('hidden');
+            
+            for (const file of files) {
+                const formData = new FormData();
+                formData.append('file', file);
+
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', '/api/upload', true);
+
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const percent = Math.round((e.loaded / e.total) * 100);
+                        progressBar.style.width = percent + '%';
+                        progressPercent.textContent = percent + '%';
+                    }
+                };
+
+                xhr.onload = () => {
+                    if (xhr.status === 200) {
+                        // success
+                    }
+                };
+
+                xhr.send(formData);
+            }
+            
+            // Wait a bit and hide progress
+            setTimeout(() => {
+                uploadProgress.classList.add('hidden');
+                progressBar.style.width = '0%';
+                progressPercent.textContent = '0%';
+            }, 1000);
+        }
+
+        loadFiles();
+    </script>
+</body>
+</html>
